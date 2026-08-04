@@ -1316,7 +1316,7 @@ export class LiveDemoTab {
       return this.state.connectionState === 'error' ? 'Error' : 'Ready';
     }
     const ds = sensingService.dataSource;
-    if (ds === 'live') return 'Active \u2014 ESP32 Live';
+    if (ds === 'live') return `Active \u2014 ${sensingService.sourceLabel} Live`;
     if (ds === 'server-simulated') return 'Active \u2014 Simulated Data';
     if (ds === 'simulated') return 'Active \u2014 Offline Simulation';
     return 'Connecting...';
@@ -1328,7 +1328,7 @@ export class LiveDemoTab {
     if (!banner) return;
     const ds = sensingService.dataSource;
     const config = {
-      'live':             { text: 'LIVE \u2014 ESP32 Hardware Connected',           cls: 'demo-source-live' },
+      'live':             { text: 'LIVE \u2014 ' + sensingService.sourceLabel + (sensingService.sourceDetail ? ' (' + sensingService.sourceDetail + ')' : '') + ' Connected',           cls: 'demo-source-live' },
       'server-simulated': { text: 'SIMULATED DATA \u2014 No Hardware Detected',     cls: 'demo-source-sim' },
       'reconnecting':     { text: 'RECONNECTING TO SERVER...',                      cls: 'demo-source-reconnecting' },
       'simulated':        { text: 'OFFLINE \u2014 Server Unreachable, Local Sim',   cls: 'demo-source-offline' },
@@ -1368,7 +1368,7 @@ export class LiveDemoTab {
     if (elements.connectionStatus) {
       const ds = sensingService.dataSource;
       const dsLabels = {
-        'live':              'Connected \u2014 ESP32',
+        'live':              'Connected \u2014 ' + sensingService.sourceLabel,
         'server-simulated':  'Connected \u2014 Simulated',
         'reconnecting':      'Reconnecting...',
         'simulated':         'Offline \u2014 Simulated',

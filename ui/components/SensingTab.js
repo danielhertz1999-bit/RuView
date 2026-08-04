@@ -108,11 +108,10 @@ export class SensingTab {
           <!-- Setup info -->
           <div class="sensing-card">
             <div class="sensing-card-title">About This Data</div>
-            <p class="sensing-about-text">
-              Metrics are computed from WiFi Channel State Information (CSI).
-              With <strong><span id="sensingNodeCount">0</span> ESP32 node(s)</strong> you get presence detection, breathing
-              estimation, and gross motion. Add <strong>3-4+ ESP32 nodes</strong>
-              around the room for spatial resolution and limb-level tracking.
+            <p class="sensing-about-text" id="sensingAboutText">
+              Metrics are derived from live signal features — presence detection,
+              breathing estimation, and gross motion. Add ESP32 CSI nodes around the
+              room for spatial resolution and limb-level tracking.
             </p>
           </div>
 
@@ -225,7 +224,7 @@ export class SensingTab {
       // Map the service's dataSource to banner text and CSS modifier class.
       const dataSource = sensingService.dataSource;
       const bannerConfig = {
-        'live':              { text: 'LIVE \u2014 ESP32 HARDWARE',           cls: 'sensing-source-live' },
+        'live':              { text: 'LIVE \u2014 ' + sensingService.sourceLabel + (sensingService.sourceDetail ? ' (' + sensingService.sourceDetail + ')' : ''),           cls: 'sensing-source-live' },
         'server-simulated':  { text: 'SIMULATED \u2014 NO HARDWARE',        cls: 'sensing-source-server-sim' },
         'reconnecting':      { text: 'RECONNECTING...',                    cls: 'sensing-source-reconnecting' },
         'simulated':         { text: 'OFFLINE \u2014 CLIENT SIMULATION',    cls: 'sensing-source-simulated' },
@@ -242,10 +241,25 @@ export class SensingTab {
     const f = data.features || {};
     const c = data.classification || {};
 
-    // Node count
-    const nodeCount = (data.nodes || []).length;
-    const countEl = this.container.querySelector('#sensingNodeCount');
-    if (countEl) countEl.textContent = String(nodeCount);
+    // About-this-data text — reflect the ACTUAL source. Real CSI hardware
+    // nodes come from `node_features` (the array NODE STATUS uses); the lone
+    // synthetic entry in `data.nodes` on the WiFi-scan path is NOT an ESP32
+    // node and must not be counted as one.
+    const hwNodes = (data.node_features || []).length;
+    const srcStr = data.source || '';
+    const aboutEl = this.container.querySelector('#sensingAboutText');
+    if (aboutEl) {
+      if (srcStr.startsWith('wifi')) {
+        aboutEl.textContent =
+          "Metrics are derived from your WiFi adapter's signal (RSSI variation across nearby access points) — enough for presence detection, breathing estimation, and gross motion. Add ESP32 CSI nodes around the room for spatial resolution and limb-level tracking.";
+      } else if (hwNodes > 0) {
+        aboutEl.textContent =
+          `Metrics are computed from WiFi Channel State Information (CSI). With ${hwNodes} ESP32 node(s) you get presence detection, breathing estimation, and gross motion. Add 3-4+ ESP32 nodes around the room for spatial resolution and limb-level tracking.`;
+      } else {
+        aboutEl.textContent =
+          "Metrics are computed from aggregate signal features — presence detection, breathing estimation, and gross motion. Add ESP32 CSI nodes around the room for spatial resolution and limb-level tracking.";
+      }
+    }
 
     // RSSI
     this._setText('sensingRssi', `${(f.mean_rssi || -80).toFixed(1)} dBm`);
@@ -271,8 +285,23 @@ export class SensingTab {
     // Details
     this._setText('valDomFreq', (f.dominant_freq_hz || 0).toFixed(3) + ' Hz');
     this._setText('valChangePoints', String(f.change_points || 0));
-    const srcLabel = (data.source === 'simulated' || data.source === 'simulate') ? 'sim' : data.source || 'live';
-    this._setText('valSampleRate', srcLabel);
+    // Sample Rate: the stream carries no rate field, so derive the effective
+    // frame rate from the cadence of incoming frames (EMA of 1/dt between
+    // server frame timestamps). Previously this slot wrongly showed the raw
+    // source string (e.g. "wifi:MyOptimum 714830").
+    const ts = typeof data.timestamp === 'number' ? data.timestamp : null;
+    if (ts !== null && this._lastFrameTs != null) {
+      const dt = ts - this._lastFrameTs;
+      if (dt > 0 && dt < 10) {
+        const inst = 1 / dt;
+        this._sampleRateEma = (this._sampleRateEma == null)
+          ? inst
+          : this._sampleRateEma * 0.8 + inst * 0.2;
+      }
+    }
+    if (ts !== null) this._lastFrameTs = ts;
+    this._setText('valSampleRate',
+      this._sampleRateEma != null ? `${this._sampleRateEma.toFixed(1)} Hz` : '--');
 
     // Sparkline
     this._drawSparkline();

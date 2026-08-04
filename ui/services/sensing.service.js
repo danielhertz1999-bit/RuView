@@ -323,9 +323,14 @@ class SensingService {
    */
   _applyServerSource(rawSource) {
     this._serverSource = rawSource;
-    if (rawSource === 'esp32' || rawSource === 'wifi' || rawSource === 'live') {
+    // A live WiFi source arrives as "wifi:<ssid>" (e.g. "wifi:MyOptimum 714830"),
+    // so match the "wifi" prefix. An exact `=== 'wifi'` never matched the
+    // SSID-suffixed string, which mislabeled real WiFi sensing as simulated.
+    const src = typeof rawSource === 'string' ? rawSource : '';
+    const isWifi = src === 'wifi' || src.startsWith('wifi:');
+    if (src === 'esp32' || isWifi || src === 'live') {
       this._setDataSource('live');
-    } else if (rawSource === 'simulated' || rawSource === 'simulate') {
+    } else if (src === 'simulated' || src === 'simulate') {
       this._setDataSource('server-simulated');
     } else {
       // Unknown source — show as server-simulated to be safe
@@ -336,6 +341,30 @@ class SensingService {
   /** @return {string|null} Raw server source (e.g. "esp32", "simulated") */
   get serverSource() {
     return this._serverSource;
+  }
+
+  /**
+   * Short, human-readable label for the active source, derived from the raw
+   * server source string. WiFi sources arrive as "wifi:<ssid>".
+   * @return {string}
+   */
+  get sourceLabel() {
+    const s = this._serverSource || '';
+    if (s === 'wifi' || s.startsWith('wifi:')) return 'WiFi';
+    if (s.startsWith('esp32')) return 'ESP32';
+    if (s.startsWith('realtek')) return 'Realtek';
+    if (s.startsWith('mediatek')) return 'MediaTek';
+    if (s.startsWith('qualcomm')) return 'Qualcomm';
+    return s || 'Live';
+  }
+
+  /**
+   * Extra detail for the active source (the WiFi SSID, when present).
+   * @return {string}
+   */
+  get sourceDetail() {
+    const s = this._serverSource || '';
+    return s.startsWith('wifi:') ? s.slice(5).trim() : '';
   }
 
   // ---- Data handling -----------------------------------------------------

@@ -330,6 +330,22 @@ if (@(1, 6, 11) -notcontains $chosen.Channel) {
     Write-Warning "Channel $($chosen.Channel) is not one of the non-overlapping 2.4 GHz channels (1/6/11). Consider pinning the gateway to 1, 6 or 11 in its admin UI."
 }
 
+# Adjacent-channel overlap. A 20 MHz 2.4 GHz channel spans +/-10 MHz and the
+# channels are 5 MHz apart, so anything within 4 channels overlaps it. Being
+# on 1/6/11 is not sufficient: a channel can be clear of co-channel APs while
+# sitting under a crowd two channels away. --filter-mac stops those frames
+# yielding CSI, but not the medium contention they cause.
+$overlap = @($twoFour | Where-Object {
+    $_.Channel -ne $chosen.Channel -and
+    [math]::Abs($_.Channel - $chosen.Channel) -le 4
+})
+if ($overlap.Count -ge 3) {
+    $byCh = ($overlap | Group-Object Channel |
+             Sort-Object @{ Expression = { [int]$_.Name } } |
+             ForEach-Object { "ch$($_.Name) x$($_.Count)" }) -join ', '
+    Write-Warning "Channel $($chosen.Channel) is nominally clear but $($overlap.Count) AP(s) sit within 4 channels and overlap it: $byCh. A MAC filter stops their frames yielding CSI, but not the contention. A quieter channel would improve capture quality."
+}
+
 # --------------------------------------------------------------------------
 # 6. Emit / run provision.py
 # --------------------------------------------------------------------------

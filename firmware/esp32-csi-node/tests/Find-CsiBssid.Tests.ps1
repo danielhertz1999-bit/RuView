@@ -118,6 +118,37 @@ SSID 1 : HomeNet
          Channel            : 36 
 '@
 
+# Gateway on a nominally-clear 1/6/11 channel, with a crowd two channels away.
+# This is the real-world shape observed on an operator gateway: ch6 clear of
+# co-channel APs but overlapped by a large ch8 population.
+$crowded = @'
+Interface name : Wi-Fi 
+SSID 1 : HomeNet
+    BSSID 1                 : aa:bb:cc:11:22:34
+         Signal             : 89%  
+         Radio type         : 802.11ax
+         Band               : 2.4 GHz
+         Channel            : 6 
+SSID 2 : Neigh1
+    BSSID 1                 : 11:22:33:00:00:01
+         Signal             : 62%  
+         Radio type         : 802.11ax
+         Band               : 2.4 GHz
+         Channel            : 8 
+SSID 3 : Neigh2
+    BSSID 1                 : 11:22:33:00:00:02
+         Signal             : 60%  
+         Radio type         : 802.11ax
+         Band               : 2.4 GHz
+         Channel            : 8 
+SSID 4 : Neigh3
+    BSSID 1                 : 11:22:33:00:00:03
+         Signal             : 50%  
+         Radio type         : 802.11ax
+         Band               : 2.4 GHz
+         Channel            : 8 
+'@
+
 $empty = "Interface name : Wi-Fi `nThere are 0 networks currently visible. `n"
 
 # -- cases -----------------------------------------------------------------
@@ -144,6 +175,13 @@ $out = Invoke-Target -FixtureText $fiveOnly
 Assert-Match 'refuses rather than pinning an unusable radio' $out 'No 2.4 GHz BSSID found'
 Assert-Match 'explains the 2.4 GHz-only constraint'          $out '2\.4 GHz-only parts'
 Assert-Match 'emits no provisioning command'                 $out 'provision\.py --port' -Not
+
+Write-Host "`nadjacent-channel congestion" -ForegroundColor Cyan
+$out = Invoke-Target -FixtureText $crowded
+Assert-Match 'still selects the gateway 2.4 GHz radio'    $out 'Channel : 6'
+Assert-Match 'warns that neighbours overlap the channel'  $out 'sit within 4 channels and overlap it'
+Assert-Match 'names the overlapping channel and count'    $out 'ch8 x3'
+Assert-Match 'does not also flag 6 as an off-plan channel' $out 'not one of the non-overlapping' -Not
 
 Write-Host "`nempty scan result" -ForegroundColor Cyan
 $out = Invoke-Target -FixtureText $empty

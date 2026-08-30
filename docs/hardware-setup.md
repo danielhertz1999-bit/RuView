@@ -159,7 +159,83 @@ channel, set one. Otherwise re-scan and re-provision after any AP reboot.
 
 ---
 
-## 3. Supported data formats
+## 3. Building the sensing server
+
+### 3.1 Clone only the submodules the build needs
+
+`git submodule update --init --recursive` clones all nine submodules at full
+history. The sensing server needs four of them, and shallow they total about
+6 MB:
+
+| Submodule | Why it is required |
+|---|---|
+| `vendor/rufield` | path-dep of `wifi-densepose-rufield` (`v2/crates/wifi-densepose-rufield/Cargo.toml`) |
+| `v2/crates/worldgraph` | path-dep of the sensing server (`../worldgraph/...`) |
+| `v2/crates/ruview-swarm` | workspace member; its manifest must parse |
+| `v2/crates/ruv-neural` | workspace member; its manifest must parse |
+
+```bash
+git submodule update --init --depth 1 \
+  vendor/rufield v2/crates/worldgraph v2/crates/ruview-swarm v2/crates/ruv-neural
+cd v2
+cargo build --release -p wifi-densepose-sensing-server
+```
+
+`vendor/ruvector` is **not** used by the build. It is vendored for reference
+while the workspace takes `ruvector-mincut` from crates.io — see the note at
+`v2/Cargo.toml:213`. The same holds for `vendor/midstream`,
+`vendor/sublinear-time-solver`, `vendor/rvcsi`, and `vendor/metaharness`.
+Cloning them recursively at full depth is the usual cause of a `fatal: write
+error: No space left on device` partway through `submodule update`. If a
+previous recursive attempt left partial clones behind, clear them with
+`git submodule deinit -f <path>` before retrying.
+
+### 3.2 Disk and time
+
+`MEASURED` on Linux x86_64, cargo 1.89.0, from a clean `target/`:
+
+| | |
+|---|---|
+| Four submodules, shallow | 6 MB |
+| `v2/target/` after the release build | 841 MB |
+| `~/.cargo/registry` | 273 MB |
+| Wall-clock build time | 5m 06s |
+
+Budget a few GB free rather than the ~1.1 GB above: `target/` grows with
+further builds, and debug profiles are substantially larger. Reproduce with
+`du -sh v2/target ~/.cargo/registry` after the build. These figures are from
+one Linux host and are not a cross-platform guarantee; Windows and macOS were
+not measured.
+
+### 3.3 The binary name differs from the package name
+
+The package is `wifi-densepose-sensing-server`; the binary it produces is
+`sensing-server`:
+
+```bash
+./target/release/sensing-server --help
+```
+
+### 3.4 `--source wifi` is RSSI, not CSI
+
+`--source <SOURCE>` accepts `auto`, `wifi`, `esp32`, and `simulate`. The `wifi`
+source reads **signal strength only** from the host's own WLAN interface —
+`netsh` on Windows, the platform scanners in `wifi-densepose-wifiscan`
+elsewhere. It needs no ESP32 and no AP changes.
+
+It is not a substitute for CSI. RSSI is one scalar per AP per scan, with no
+subcarrier or phase information, so it can support coarse presence and motion
+signals but not pose. Do not report pose figures from this source, and do not
+describe its output as camera-grade. Section 1A remains the path for real CSI.
+
+Because the source auto-selects, run it explicitly while testing so a silent
+fallback to `simulate` is not mistaken for live data. A Linux container has no
+`netsh`, so `--source wifi` inside Docker on a Windows host does not reach the
+Windows radio.
+
+---
+
+## 4. Supported data formats
 
 | Format | Status | Parser |
 |---|---|---|
@@ -177,7 +253,7 @@ CSI. Simulated frames are never labelled as hardware.
 
 ---
 
-## 4. What counts as hardware validation
+## 5. What counts as hardware validation
 
 A successful build, a simulator run, or a passing unit test is **not** hardware
 evidence. Physical support requires captured fixtures, firmware provenance,

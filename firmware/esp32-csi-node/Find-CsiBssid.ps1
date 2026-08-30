@@ -182,13 +182,33 @@ function Get-WlanNetwork {
     }
     Add-BssidBlock -Block $cur -SsidName $currentSsid -Sink $results
 
-    return , $results.ToArray()
+    # Emit the observations individually; every call site wraps the result in
+    # @() to normalise the 0- and 1-result cases. Returning `, $array` here
+    # would defeat that -- @() would wrap the un-unrolled array and yield a
+    # single element.
+    return $results.ToArray()
 }
 
 function Write-Section {
     param([string]$Text)
     Write-Host ''
     Write-Host "=== $Text ===" -ForegroundColor Cyan
+}
+
+function Write-Rendered {
+    # Render formatted output through Out-String at an explicit width.
+    # Format-Table otherwise honours the host's buffer width, which is -1 when
+    # output is redirected or there is no console at all; at that width it
+    # emits nothing, silently dropping the table while the Write-Host lines
+    # around it survive. Piping through here keeps every host consistent.
+    param([Parameter(ValueFromPipeline = $true)]$Formatted)
+    begin { $buffer = New-Object System.Collections.ArrayList }
+    process { if ($null -ne $Formatted) { [void]$buffer.Add($Formatted) } }
+    end {
+        if ($buffer.Count -eq 0) { return }
+        $text = ($buffer | Out-String -Width 200).TrimEnd()
+        if (-not [string]::IsNullOrWhiteSpace($text)) { Write-Host $text }
+    }
 }
 
 # --------------------------------------------------------------------------
@@ -242,7 +262,8 @@ Write-Host "Visible BSSIDs: $($all.Count)"
 if ($ShowAll) {
     Write-Section 'All visible BSSIDs'
     $all | Sort-Object -Property Signal -Descending |
-        Format-Table Ssid, Bssid, Band, Channel, Signal, Radio -AutoSize
+        Format-Table Ssid, Bssid, Band, Channel, Signal, Radio -AutoSize |
+        Write-Rendered
 }
 
 # 2.4 GHz congestion -- informs whether the gateway's channel is a good one.
@@ -251,7 +272,8 @@ $twoFour = @($all | Where-Object { $_.Band -eq '2.4 GHz' })
 if ($twoFour.Count -gt 0) {
     $twoFour | Group-Object -Property Channel |
         Sort-Object -Property @{ Expression = { [int]$_.Name } } |
-        Format-Table @{ L = 'Channel'; E = { $_.Name } }, @{ L = 'APs'; E = { $_.Count } } -AutoSize
+        Format-Table @{ L = 'Channel'; E = { $_.Name } }, @{ L = 'APs'; E = { $_.Count } } -AutoSize |
+        Write-Rendered
 } else {
     Write-Host '(none seen)'
 }
@@ -273,7 +295,8 @@ if ($mine.Count -eq 0) {
 }
 
 $mine | Sort-Object -Property Signal -Descending |
-    Format-Table Ssid, Bssid, Band, Channel, Signal, Radio -AutoSize
+    Format-Table Ssid, Bssid, Band, Channel, Signal, Radio -AutoSize |
+    Write-Rendered
 
 $bandsSeen = @($mine | Select-Object -ExpandProperty Band -Unique)
 if ($bandsSeen.Count -gt 1) {
@@ -338,8 +361,11 @@ $argList = @(
 )
 if ($DryRun) { $argList += '--dry-run' }
 
+# Quote empty values as well as those containing whitespace: an unquoted empty
+# --password would otherwise render as a bare flag, and copy-pasting the line
+# would make the NEXT flag its value.
 $display = ($argList | ForEach-Object {
-    if ($_ -match '\s') { '"' + $_ + '"' } else { $_ }
+    if ([string]::IsNullOrEmpty($_) -or $_ -match '\s') { '"' + $_ + '"' } else { $_ }
 }) -join ' '
 Write-Host "python $display"
 
